@@ -39,13 +39,17 @@ def draw_graph(edges):
 
     # Позиції для малювання графа
     posMap = {
-        "Термінал": 0,
-        "Склад": 1,
-        "Магазин": 2,
+        "super_source": 0,
+        "Термінал": 1,
+        "Склад": 2,
+        "Магазин": 3,
+        "super_sink": 4,
     }
     def getPos(name):
-        name, index = name.split(" ")
-        return int(index), posMap[name]
+        names = name.split(" ")
+        if len(names) > 1:
+            return int(names[1]), posMap[names[0]]
+        return 0, posMap[name]
     pos = {
         name: getPos(name) for name in unique
     }
@@ -86,6 +90,7 @@ def edmonds_karp(capacity_matrix, source, sink):
     flow_matrix = [[0] * num_nodes for _ in range(num_nodes)]  # Ініціалізуємо матрицю потоку нулем
     parent = [-1] * num_nodes
     max_flow = 0
+    paths = []  # Список для збереження шляхів та їхніх потоків
 
     # Поки є збільшуючий шлях, додаємо потік
     while bfs(capacity_matrix, flow_matrix, source, sink, parent):
@@ -93,11 +98,19 @@ def edmonds_karp(capacity_matrix, source, sink):
         path_flow = float('Inf')
         current_node = sink
 
+        # Відновлюємо шлях
+        path = []
         while current_node != source:
             previous_node = parent[current_node]
             path_flow = min(path_flow, capacity_matrix[previous_node][current_node] - flow_matrix[previous_node][current_node])
+            path.append(current_node)
             current_node = previous_node
-        
+        path.append(source)
+        path = path[::-1]  # Зворотній порядок, щоб шлях був від source до sink
+
+        # Зберігаємо шлях та його потік
+        paths.append((path, path_flow))
+
         # Оновлюємо потік уздовж шляху, враховуючи зворотний потік
         current_node = sink
         while current_node != source:
@@ -109,16 +122,9 @@ def edmonds_karp(capacity_matrix, source, sink):
         # Збільшуємо максимальний потік
         max_flow += path_flow
 
-    return max_flow
+    return (max_flow, paths)
 
-def build_capacity_matrix(edges):
-    unique = list()
-    for m in edges:
-        if m[0] not in unique:
-            unique.append(m[0])
-    for m in edges:
-        if m[1] not in unique:
-            unique.append(m[1])
+def build_capacity_matrix(unique, edges):
     mapping = {
         name: index for index, name in enumerate(unique)
     }
@@ -129,14 +135,34 @@ def build_capacity_matrix(edges):
     return (matrix, unique, mapping)
 
 if __name__ == "__main__":
-    capacity_matrix, unique, mapping = build_capacity_matrix(DATA)
-    max_streams = [
-        (source, sink, edmonds_karp(capacity_matrix, mapping[source], mapping[sink])) 
+    unique = ["super_source", "super_sink"]
+    for m in DATA:
+        if m[0] not in unique:
+            unique.append(m[0])
+    for m in DATA:
+        if m[1] not in unique:
+            unique.append(m[1])
+
+    edges = DATA + [
+         ("super_source", f, 10000) for f in unique if f.startswith("Термінал")
+    ] + [
+        (f, "super_sink", 10000) for f in unique if f.startswith("Магазин")
+    ]
+    capacity_matrix, unique, mapping = build_capacity_matrix(unique, edges)
+    max_flow, paths = edmonds_karp(capacity_matrix, mapping["super_source"], mapping["super_sink"])
+    print(f"Максимальний потік: {max_flow}")
+    print("Шляхи та їхні потоки:")
+    actual_flows = {(path[1], path[-2]): flow for path, flow in paths}
+    all_flows = [
+        (source, sink, actual_flows.get((mapping[source], mapping[sink]), 0))
         for source in unique if source.startswith("Термінал") 
         for sink in unique if sink.startswith("Магазин")
     ]
-    print("| Термінал    | Магазин    | Максимальний потік |")
-    print("|:------------|:-----------|:-------------------|")
-    for (source, sink, max_stream) in max_streams:
-        print(f"| {source.ljust(11)} | {sink.ljust(10)} | {str(max_stream).ljust(18)} |")
+    print("| Термінал    | Магазин    | Фактичний потік | Максимальний потік |")
+    print("|:------------|:-----------|:----------------|:-------------------|")
+    for (source, sink, actual_flow) in all_flows:
+        max_flow_per_path = edmonds_karp(capacity_matrix, mapping[source], mapping[sink])[0]
+        if max_flow_per_path == 0:
+            continue
+        print(f"| {source.ljust(11)} | {sink.ljust(10)} | {str(actual_flow).ljust(15)} | {str(max_flow_per_path).ljust(18)} |")
     draw_graph(DATA)
